@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from codex_autorunner.bootstrap import seed_repo_files
 from codex_autorunner.core.config import CONFIG_FILENAME, DEFAULT_HUB_CONFIG
 from codex_autorunner.server import create_hub_app
+from codex_autorunner.surfaces.web.routes import base as base_routes
+from codex_autorunner.surfaces.web.routes import shared as shared_routes
 from tests.conftest import write_test_config
 
 
@@ -64,6 +66,10 @@ def _receive_json_text(ws, attempts: int = 5) -> dict:
 
 
 @pytest.mark.slow
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="Hub PTY session isolation relies on selector-style event loop readers.",
+)
 def test_hub_terminal_sessions_stay_isolated(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
@@ -78,7 +84,9 @@ def test_hub_terminal_sessions_stay_isolated(
     _create_repo(repo_root, "beta")
 
     app = create_hub_app(hub_root)
-    monkeypatch.setattr("codex_autorunner.routes.base.PTYSession", FakePTYSession)
+    monkeypatch.setattr(base_routes, "PTYSession", FakePTYSession)
+    monkeypatch.setattr(base_routes, "pty_supported", lambda: True)
+    monkeypatch.setattr(shared_routes, "supports_reasoning", lambda _binary: False)
 
     with TestClient(app) as client:
         with (
@@ -107,3 +115,32 @@ def test_hub_terminal_sessions_stay_isolated(
         assert beta_sessions[0]["session_id"] == beta_session
         assert alpha_sessions[0]["repo_path"] == "."
         assert beta_sessions[0]["repo_path"] == "."
+
+
+def test_hub_terminal_sessions_report_unsupported_platform(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    hub_root = tmp_path / "hub"
+    cfg = json.loads(json.dumps(DEFAULT_HUB_CONFIG))
+    repos_root = cfg["hub"]["repos_root"]
+    write_test_config(hub_root / CONFIG_FILENAME, cfg)
+
+    repo_root = hub_root / repos_root
+    repo_root.mkdir(parents=True, exist_ok=True)
+    _create_repo(repo_root, "alpha")
+
+    app = create_hub_app(hub_root)
+    monkeypatch.setattr(base_routes, "pty_supported", lambda: False)
+    monkeypatch.setattr(
+        base_routes,
+        "pty_unsupported_reason",
+        lambda: "Terminal sessions are unavailable on this platform.",
+    )
+
+    with TestClient(app) as client:
+        with client.websocket_connect("/repos/alpha/api/terminal") as ws:
+            payload = _receive_json_text(ws)
+            assert payload == {
+                "type": "error",
+                "message": "Terminal sessions are unavailable on this platform.",
+            }

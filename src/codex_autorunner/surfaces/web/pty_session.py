@@ -1,17 +1,22 @@
 import asyncio
 import collections
-import fcntl
 import logging
 import os
 import select
 import struct
-import termios
 import time
 from typing import Dict, Optional
 
-from ptyprocess import PtyProcess
-
 logger = logging.getLogger("codex_autorunner.web.pty_session")
+
+try:
+    import fcntl
+    import termios
+    from ptyprocess import PtyProcess
+except ModuleNotFoundError:
+    fcntl = None
+    termios = None
+    PtyProcess = None
 
 REPLAY_END = object()
 
@@ -37,6 +42,10 @@ PTY_PENDING_MAX_BYTES = 1024 * 1024
 PTY_SUBSCRIBER_QUEUE_MAX = 256
 PTY_SUBSCRIBER_MAX = 64
 
+PTY_UNSUPPORTED_REASON = (
+    "Web terminal sessions require a POSIX PTY and are not supported on Windows."
+)
+
 
 def default_env(env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     base = os.environ.copy()
@@ -47,8 +56,20 @@ def default_env(env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     return base
 
 
+def pty_supported() -> bool:
+    return fcntl is not None and termios is not None
+
+
+def pty_unsupported_reason() -> Optional[str]:
+    if pty_supported():
+        return None
+    return PTY_UNSUPPORTED_REASON
+
+
 class PTYSession:
     def __init__(self, cmd: list[str], cwd: str, env: Optional[Dict[str, str]] = None):
+        if not pty_supported():
+            raise NotImplementedError(pty_unsupported_reason() or PTY_UNSUPPORTED_REASON)
         # echo=False to avoid double-printing user keystrokes
         self.proc = PtyProcess.spawn(cmd, cwd=cwd, env=default_env(env), echo=False)
         self.fd = self.proc.fd

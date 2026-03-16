@@ -3,4 +3,4 @@ version = 1
 name = "codex-autorunner"
 
 [setup]
-script = "make setup"
+script = "python scripts/bootstrap_dev_env.py"
