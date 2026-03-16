@@ -19,7 +19,13 @@ from fastapi.responses import (
 from ....core.config import HubConfig
 from ....core.logging_utils import safe_log
 from ....core.state import SessionRecord, now_iso, persist_session_registry
-from ..pty_session import REPLAY_END, ActiveSession, PTYSession
+from ..pty_session import (
+    REPLAY_END,
+    ActiveSession,
+    PTYSession,
+    pty_supported,
+    pty_unsupported_reason,
+)
 from ..schemas import VersionResponse
 from ..services import terminal as terminal_service
 from ..static_assets import index_response_headers, render_index_html
@@ -167,6 +173,19 @@ def build_base_routes(static_dir: Path) -> APIRouter:
         attach_only = mode == "attach"
         terminal_debug_param = (ws.query_params.get("terminal_debug") or "").strip()
         terminal_debug = terminal_debug_param.lower() in {"1", "true", "yes", "on"}
+
+        if not pty_supported():
+            await ws.send_text(
+                json.dumps(
+                    {
+                        "type": "error",
+                        "message": pty_unsupported_reason()
+                        or "Terminal sessions are unavailable on this platform.",
+                    }
+                )
+            )
+            await ws.close()
+            return
 
         def _mark_dirty() -> None:
             app.state.session_state_dirty = True
