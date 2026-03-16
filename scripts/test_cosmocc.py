@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Smoke test Cosmopolitan prebuilts on Windows and WSL for this repo."""
+"""Smoke test Cosmopolitan prebuilts on Windows and WSL for this repo.
+
+Upstream `jart/cosmopolitan` guidance says WSL should disable
+`/proc/sys/fs/binfmt_misc/WSLInterop` before running APE safely. This
+script does not mutate that global WSL setting unless explicitly asked.
+"""
 
 from __future__ import annotations
 
@@ -62,19 +67,29 @@ def windows_to_wsl(path: Path) -> str:
     return f"/mnt/{drive}{tail}"
 
 
-def run_wsl_smoke() -> None:
+def run_wsl_smoke(*, disable_interop: bool) -> None:
     ensure_fixture()
     wsl_smoke_dir = windows_to_wsl(SMOKE_DIR)
     wsl_toolchain = windows_to_wsl(TOOLCHAIN_ROOT / "bin" / "cosmocc")
-    script = "\n".join(
+    script_lines = ["set -e"]
+    if disable_interop:
+        script_lines.append(
+            'sudo sh -c "echo -1 > /proc/sys/fs/binfmt_misc/WSLInterop"'
+        )
+    else:
+        print(
+            "WSL smoke leaves WSLInterop unchanged. "
+            "Upstream guidance says disabling it is the safe configuration."
+        )
+    script_lines.extend(
         [
-            "set -e",
             f"cd {wsl_smoke_dir}",
             "rm -f hello-wsl hello-wsl.dbg hello-wsl.com hello-wsl.aarch64.elf",
             f"{wsl_toolchain} -o hello-wsl hello.c",
             "./hello-wsl",
         ]
     )
+    script = "\n".join(script_lines)
     result = subprocess.run(
         ["wsl.exe", "bash", "-lc", script],
         cwd=REPO_ROOT,
@@ -96,12 +111,20 @@ def main(argv: list[str] | None = None) -> int:
         default="all",
         help="Which smoke tests to run.",
     )
+    parser.add_argument(
+        "--wsl-disable-interop",
+        action="store_true",
+        help=(
+            "Best-effort apply the upstream WSLInterop disable step before the "
+            "WSL smoke test."
+        ),
+    )
     args = parser.parse_args(argv)
 
     if args.mode in {"windows", "all"}:
         run_windows_smoke()
     if args.mode in {"wsl", "all"}:
-        run_wsl_smoke()
+        run_wsl_smoke(disable_interop=args.wsl_disable_interop)
     return 0
 
 
