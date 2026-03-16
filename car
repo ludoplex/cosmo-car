@@ -29,7 +29,8 @@ def _venv_python(venv_dir: Path) -> Optional[Path]:
 
 
 def _system_python() -> Optional[str]:
-    for name in ("python3", "python"):
+    candidates = ("python", "python3") if os.name == "nt" else ("python3", "python")
+    for name in candidates:
         path = shutil.which(name)
         if path:
             return path
