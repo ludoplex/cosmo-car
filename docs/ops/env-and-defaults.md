@@ -81,6 +81,12 @@ requiring a global shell install.
 CAR also augments PATH with common non-interactive install locations (for example,
 `~/.local/bin`) so pipx-installed `car` remains discoverable in daemon contexts.
 
+On Windows, keep Unix-style or extensionless Cosmopolitan toolchain entries behind
+`.cmd` wrappers in `<workspace>/.codex-autorunner/bin` rather than invoking the raw
+files from PowerShell or desktop shells. This avoids ShellExecute/app-picker
+fallback for extensionless paths while still letting CAR resolve the workspace-local
+toolchain first.
+
 ## Voice input
 
 Env vars override `voice.*` config values:
